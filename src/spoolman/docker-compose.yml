@@ -1,0 +1,84 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # Spoolman 0.27.1 is an open-source filament inventory manager
+    # for 3D printing, by Donkie, packaged unmodified from the
+    # official Docker Hub image donkieyo/spoolman:0.27.1
+    # (version-pinned for amd64 and arm64, verified from the
+    # Docker Hub API), not latest. Licence: MIT (upstream
+    # LICENSE bundled verbatim as upstream-LICENSE.txt). The
+    # Spoolman name belongs to its upstream author and is not used
+    # to endorse this package; this app is not affiliated with or
+    # endorsed by Donkie.
+    # The upstream image runs as the unprivileged user app
+    # (1000:1000) by design: its entrypoint defaults PUID/PGID
+    # to 1000, drops root with gosu when started as root, and
+    # refuses PUID 0 ("Spoolman drops root privileges and cannot
+    # run as root"). This package sets user 1000:1000, so the
+    # entrypoint skips the usermod/gosu steps and starts uvicorn
+    # directly as app. No root exemption is needed. The image
+    # files are root-owned 755/644 (readable and executable by
+    # app); the data directory is the mounted app data folder,
+    # which the TOS installer chowns to the container user, as
+    # the official wiki requires ("chown 1000:1000 data").
+    # Spoolman has no authentication: use it only on a trusted
+    # local network, never expose it to the internet.
+    image: donkieyo/spoolman:0.27.1
+    container_name: __APP_ID__
+    restart: unless-stopped
+    user: "1000:1000"
+    # The app data folder holds the SQLite database
+    # (spoolman.db), the log (spoolman.log), the automatic
+    # nightly backups (backups/) and the external-catalog cache
+    # (cache/). Deleting the app data folder deletes all data.
+    # The program and its files under /home/app/spoolman are
+    # read-only for the unprivileged user.
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__:/home/app/.local/share/spoolman
+    # Single published port: host 19103 to container 8000,
+    # the web UI and the REST API.
+    ports:
+      - "19103:8000"
+    # No secrets here. SPOOLMAN_DIR_DATA pins the data
+    # directory to the mounted app data folder so it does not
+    # depend on HOME. SPOOLMAN_UPDATE_CHECK=FALSE disables the
+    # release check against api.github.com. The community
+    # filament catalog (SpoolmanDB) still syncs hourly by
+    # download only and sends no data out; see the disclosure
+    # in the description. Moonraker/OctoPrint integration is
+    # optional and not configured here: the printer software
+    # must be pointed at this server by the owner.
+    environment:
+      - TZ=Asia/Tokyo
+      - PUID=1000
+      - PGID=1000
+      - SPOOLMAN_PORT=8000
+      - SPOOLMAN_DIR_DATA=/home/app/.local/share/spoolman
+      - SPOOLMAN_UPDATE_CHECK=FALSE
+    # Healthcheck: the image ships no curl or wget, so the
+    # probe uses the Python in the image's own virtualenv to
+    # GET /api/v1/info, which answers 200 once uvicorn and the
+    # SQLite database are up. Verified against the running
+    # container (200).
+    healthcheck:
+      test: ["CMD", "/home/app/spoolman/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/info', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    # Third-party API disclosure: the server downloads the
+    # community filament catalog (SpoolmanDB) from
+    # https://donkie.github.io/SpoolmanDB/ once an hour; this
+    # is a download only and sends no inventory or personal
+    # data out. The release update check (api.github.com) is
+    # disabled in this package. Moonraker and OctoPrint
+    # integrations are optional and only connect when the owner
+    # configures their printer software to send usage data to
+    # this server; no printer connection is configured by
+    # default. No telemetry is sent.
+
+x-app-meta:
+  web:
+    port: 19103
+    protocol: http
